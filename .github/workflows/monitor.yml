@@ -6,11 +6,17 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write # publication du rapport sur la branche gh-pages
+  issues: write # alerte par issue
 
+# Une exécution à la fois : deux publications simultanées sur gh-pages se marcheraient dessus.
 concurrency:
   group: monitor
   cancel-in-progress: false
+
+env:
+  REPORT_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/runs/${{ github.run_id }}/
+  RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
 
 jobs:
   monitor:
@@ -26,12 +32,58 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec playwright install --with-deps chromium
-      # Échoue en cas de régression : GitHub envoie alors son e-mail d'échec.
-      - run: pnpm watch
-      - name: Rapport HTML
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: rapport-pagewatch
-          path: playwright-report
-          retention-days: 30
+
+      # Une régression ne doit pas empêcher la publication ni l'alerte : l'échec est
+      # reporté sur le job à la dernière étape.
+      - name: Vérifications
+        id: watch
+        run: pnpm watch
+        continue-on-error: true
+
+      - name: Publier le rapport (GitHub Pages, branche gh-pages)
+        if: ${{ !cancelled() && steps.watch.outcome != 'skipped' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          mkdir site
+          # Reprend le site déjà publié (absent au tout premier passage).
+          if git fetch --depth 1 origin gh-pages; then
+            git archive FETCH_HEAD | tar -x -C site
+          fi
+          node scripts/publish-report.ts
+          # Un seul commit, poussé en force : la branche ne grossit pas d'une exécution à l'autre.
+          cd site
+          git init -q -b gh-pages
+          git add -A
+          git -c user.name="github-actions[bot]" \
+              -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+              commit -q -m "Rapport de l'exécution $RUN_ID"
+          git push -q -f "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" gh-pages
+
+      # S'exécute même si la publication a échoué.
+      - name: Alerte par issue
+        if: ${{ !cancelled() && steps.watch.outcome != 'skipped' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OUTCOME: ${{ steps.watch.outcome }}
+        run: |
+          gh label create pagewatch --color d73a4a \
+            --description "Régression détectée par pagewatch" --force
+          issue=$(gh issue list --label pagewatch --state open --json number --jq '.[0].number')
+          if [ "$OUTCOME" = "failure" ]; then
+            node scripts/issue-body.ts > corps.md
+            if [ -z "$issue" ]; then
+              gh issue create --title "pagewatch : régression détectée" --label pagewatch --body-file corps.md
+            else
+              gh issue comment "$issue" --body-file corps.md
+            fi
+          elif [ -n "$issue" ]; then
+            gh issue close "$issue" --comment "✅ Retour au vert. [Rapport]($REPORT_URL) · [Exécution]($RUN_URL)"
+          fi
+
+      - name: Échec en cas de régression
+        if: steps.watch.outcome == 'failure'
+        run: |
+          echo "Régression détectée : $REPORT_URL"
+          exit 1

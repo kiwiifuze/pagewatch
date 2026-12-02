@@ -8,16 +8,12 @@ import os from 'node:os'
 import path from 'node:path'
 import { promisify } from 'node:util'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { summarize, type CheckResult, type JsonReport } from '../src/summary.ts'
 import { startFixtureServer, type FixtureServer } from './fixture-site/server.ts'
 
 const PORT = 4321
 const PLAYWRIGHT_CLI = path.resolve('node_modules/@playwright/test/cli.js')
 const FIXTURE_CONFIG = path.resolve('tests/fixture-site/pagewatch.config.ts')
-
-interface Outcome {
-  ok: boolean
-  errors: string
-}
 
 let server: FixtureServer
 let tmpDir: string
@@ -33,7 +29,7 @@ afterAll(async () => {
 })
 
 /** Lance Playwright avec le reporter JSON et renvoie le résultat de chaque page. */
-async function runPagewatch(args: string[]): Promise<Record<string, Outcome>> {
+async function runPagewatch(args: string[]): Promise<Record<string, CheckResult>> {
   const { stdout } = await promisify(execFile)(
     process.execPath,
     [
@@ -59,50 +55,40 @@ async function runPagewatch(args: string[]): Promise<Record<string, Outcome>> {
     return { stdout: error.stdout }
   })
 
-  const outcomes: Record<string, Outcome> = {}
-  const visit = (suite: JsonSuite) => {
-    for (const spec of suite.specs ?? []) {
-      const results = spec.tests.flatMap((t) => t.results)
-      outcomes[spec.title] = {
-        ok: spec.ok,
-        errors: results.flatMap((r) => r.errors.map((e) => e.message ?? '')).join('\n'),
-      }
-    }
-    for (const child of suite.suites ?? []) visit(child)
-  }
-  for (const suite of (JSON.parse(stdout) as { suites: JsonSuite[] }).suites) visit(suite)
-  return outcomes
-}
-
-interface JsonSuite {
-  specs?: {
-    title: string
-    ok: boolean
-    tests: { results: { errors: { message?: string }[] }[] }[]
-  }[]
-  suites?: JsonSuite[]
+  const { results } = summarize(JSON.parse(stdout) as JsonReport)
+  return Object.fromEntries(results.map((result) => [result.page, result]))
 }
 
 describe('pagewatch sur le site local', () => {
   it('passe sur une page saine et relève tous les problèmes d’une page cassée', async () => {
     // Premier passage : les références sont créées.
-    const outcomes = await runPagewatch(['--update-snapshots=all'])
+    const results = await runPagewatch(['--update-snapshots=all'])
 
-    expect(outcomes.sain?.ok).toBe(true)
-    expect(outcomes.visuel?.ok).toBe(true)
+    expect(results.sain?.status).toBe('ok')
+    expect(results.sain?.loadTime).toMatch(/^\d+ ms$/)
+    expect(results.visuel?.status).toBe('ok')
 
-    expect(outcomes.casse?.ok).toBe(false)
-    const errors = outcomes.casse?.errors ?? ''
+    expect(results.casse?.status).toBe('failed')
+    const errors = results.casse?.errors.join('\n') ?? ''
     expect(errors).toContain('Erreur JS')
     expect(errors).toContain('HTTP 404')
     expect(errors).toContain('image-alt')
+    expect(errors).toContain('liens cassés')
+    expect(errors).toContain('/inexistante.html')
+  })
+
+  it('échoue quand le temps de chargement dépasse le seuil de la page', async () => {
+    const results = await runPagewatch(['--grep', 'lent', '--update-snapshots=all'])
+
+    expect(results.lent?.status).toBe('failed')
+    expect(results.lent?.errors.join('\n')).toContain('temps de chargement (seuil 200 ms)')
   })
 
   it('détecte une régression visuelle par rapport à la référence', async () => {
     server.setVariant('b')
-    const outcomes = await runPagewatch(['--grep', 'visuel'])
+    const results = await runPagewatch(['--grep', 'visuel'])
 
-    expect(outcomes.visuel?.ok).toBe(false)
-    expect(outcomes.visuel?.errors).toMatch(/pixels/)
+    expect(results.visuel?.status).toBe('failed')
+    expect(results.visuel?.errors.join('\n')).toMatch(/pixels/)
   })
 })

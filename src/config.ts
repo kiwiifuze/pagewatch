@@ -30,6 +30,12 @@ export interface PageInput {
   maxDiffPixelRatio?: number
   /** Surcharge des niveaux d'accessibilité bloquants. */
   failOn?: A11yImpact[]
+  /** Surcharge de la vérification des liens. */
+  checkLinks?: boolean
+  /** Liens à ne pas vérifier (sous-chaîne ou RegExp de l'URL), par exemple une déconnexion. */
+  ignoreLinks?: IgnorePattern[]
+  /** Surcharge du seuil de temps de chargement, en millisecondes. */
+  maxLoadMs?: number
 }
 
 export interface ConfigInput {
@@ -39,6 +45,10 @@ export interface ConfigInput {
   viewports?: Record<string, Viewport>
   visual?: { maxDiffPixelRatio?: number }
   a11y?: { failOn?: A11yImpact[] }
+  /** Liens de la page vers les domaines autorisés (jamais vers des sites tiers). Actif par défaut. */
+  links?: { check?: boolean }
+  /** Temps de chargement : toujours mesuré, bloquant seulement si un seuil est fixé. */
+  performance?: { maxLoadMs?: number }
   /** Dossier des références, relatif à la racine du projet. */
   baselineDir?: string
   pages: PageInput[]
@@ -51,6 +61,10 @@ export interface ResolvedPage {
   ignoreConsole: IgnorePattern[]
   maxDiffPixelRatio: number
   failOn: A11yImpact[]
+  checkLinks: boolean
+  ignoreLinks: IgnorePattern[]
+  /** Absent : temps de chargement relevé sans seuil. */
+  maxLoadMs?: number
 }
 
 export interface ResolvedConfig {
@@ -104,6 +118,11 @@ export function defineConfig(input: ConfigInput): ResolvedConfig {
       throw new Error(`pagewatch : seuil visuel hors de [0, 1] pour « ${page.name} ».`)
     }
 
+    const maxLoadMs = page.maxLoadMs ?? input.performance?.maxLoadMs
+    if (maxLoadMs !== undefined && !(maxLoadMs > 0)) {
+      throw new Error(`pagewatch : seuil de chargement invalide pour « ${page.name} ».`)
+    }
+
     return {
       name: page.name,
       url: page.url,
@@ -111,6 +130,9 @@ export function defineConfig(input: ConfigInput): ResolvedConfig {
       ignoreConsole: page.ignoreConsole ?? [],
       maxDiffPixelRatio,
       failOn: page.failOn ?? input.a11y?.failOn ?? DEFAULT_FAIL_ON,
+      checkLinks: page.checkLinks ?? input.links?.check ?? true,
+      ignoreLinks: page.ignoreLinks ?? [],
+      ...(maxLoadMs !== undefined && { maxLoadMs }),
     }
   })
 

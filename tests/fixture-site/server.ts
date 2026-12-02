@@ -2,14 +2,16 @@
  * Mini serveur HTTP local pour les tests d'intégration : aucun test ne dépend d'un vrai site.
  *
  * - /sain.html   : page sans défaut ;
- * - /casse.html  : erreur JS, image sans texte alternatif, ressource en 404 ;
- * - /visuel.html : mise en page qui change avec `setVariant('b')`.
+ * - /casse.html  : erreur JS, image sans texte alternatif, ressource en 404, lien mort ;
+ * - /visuel.html : mise en page qui change avec `setVariant('b')` ;
+ * - /lent.html   : charge un script servi avec un délai de `SLOW_MS`.
  */
 import { readFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import path from 'node:path'
 
 const PAGES_DIR = path.join(import.meta.dirname, 'pages')
+export const SLOW_MS = 500
 
 export interface FixtureServer {
   url: string
@@ -22,6 +24,12 @@ export async function startFixtureServer(port: number): Promise<FixtureServer> {
 
   const server = createServer(async (request, response) => {
     const name = path.basename(new URL(request.url ?? '/', 'http://localhost').pathname)
+    if (name === 'lent.js') {
+      await new Promise((resolve) => setTimeout(resolve, SLOW_MS))
+      response.writeHead(200, { 'content-type': 'text/javascript' })
+      response.end('// script lent')
+      return
+    }
     try {
       const html = await readFile(path.join(PAGES_DIR, name), 'utf8')
       response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })

@@ -16,7 +16,12 @@ export default defineConfig({
   workers: 1,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 1 : 0,
-  reporter: [['list'], ['html', { open: 'never' }]],
+  // JSON : lu par scripts/publish-report.ts et scripts/issue-body.ts.
+  reporter: [
+    ['list'],
+    ['html', { open: 'never' }],
+    ['json', { outputFile: 'pagewatch-results.json' }],
+  ],
   projects: Object.entries(config.viewports).map(([name, viewport]) => ({
     name,
     use: {

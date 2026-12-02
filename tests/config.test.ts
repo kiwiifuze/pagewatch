@@ -18,7 +18,24 @@ describe('defineConfig', () => {
       ignoreConsole: [],
       maxDiffPixelRatio: 0.01,
       failOn: ['critical', 'serious'],
+      checkLinks: true,
+      ignoreLinks: [],
     })
+  })
+
+  it('gère liens et temps de chargement, globalement et par page', () => {
+    const config = defineConfig({
+      ...base,
+      links: { check: false },
+      performance: { maxLoadMs: 3000 },
+      pages: [
+        { name: 'a', url: 'https://exemple.fr/a' },
+        { name: 'b', url: 'https://exemple.fr/b', checkLinks: true, maxLoadMs: 1000 },
+      ],
+    })
+    expect(config.pages[0]).toMatchObject({ checkLinks: false, maxLoadMs: 3000 })
+    expect(config.pages[1]).toMatchObject({ checkLinks: true, maxLoadMs: 1000 })
+    expect(() => defineConfig({ ...base, performance: { maxLoadMs: 0 } })).toThrow(/chargement/)
   })
 
   it('laisse une page surcharger les réglages globaux', () => {

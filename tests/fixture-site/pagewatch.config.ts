@@ -14,5 +14,7 @@ export default defineConfig({
     { name: 'sain', url: `${base}/sain.html` },
     { name: 'casse', url: `${base}/casse.html` },
     { name: 'visuel', url: `${base}/visuel.html` },
+    // Le serveur retarde lent.js de 500 ms : ce seuil doit être dépassé.
+    { name: 'lent', url: `${base}/lent.html`, maxLoadMs: 200 },
   ],
 })

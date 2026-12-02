@@ -12,3 +12,7 @@ test-results
 # Références : seules celles générées sous Linux (CI) sont versionnées.
 baselines/*
 !baselines/linux
+
+# Résultats JSON et site GitHub Pages construits par la CI
+pagewatch-results.json
+site

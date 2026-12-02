@@ -1,7 +1,9 @@
 # pagewatch — architecture et cadrage
 
-> Statut : cadrage validé le 2026-12-02. Ce document fait référence ; toute
-> décision qui s'en écarte y est reportée.
+> Statut : cadrage validé le 2026-12-02 ; MVP livré, V1 en cours (décisions V1
+> du 2026-12-02 : liens vers les domaines autorisés seulement, seuil de
+> chargement optionnel). Ce document fait référence ; toute décision qui s'en
+> écarte y est reportée.
 
 ## 1. Problème et utilisateur
 
@@ -59,18 +61,23 @@ export default defineConfig({
   },
   visual: { maxDiffPixelRatio: 0.01 },
   a11y: { failOn: ['critical', 'serious'] },
+  links: { check: true }, // V1 : liens vers allowedHosts seulement
+  performance: { maxLoadMs: 3000 }, // V1 : facultatif, sans seuil = informatif
   pages: [
     {
       name: 'escale-connexion',
       url: 'https://escale.controi.workers.dev/',
       mask: [], // sélecteurs CSS des zones dynamiques
       ignoreConsole: [], // sous-chaînes ou RegExp d'erreurs connues et acceptées
+      ignoreLinks: [], // liens à ne pas vérifier (ex. une déconnexion)
     },
   ],
 })
 ```
 
-- Les valeurs globales (seuil, `failOn`) peuvent être surchargées par page.
+- Les valeurs globales (seuil visuel, `failOn`, liens, `maxLoadMs`) peuvent
+  être surchargées par page (`maxDiffPixelRatio`, `failOn`, `checkLinks`,
+  `maxLoadMs`).
 - `defineConfig` applique les valeurs par défaut et vérifie que chaque URL
   appartient à `allowedHosts` (en HTTPS). Pas de bibliothèque de validation :
   le typage TypeScript et quelques contrôles explicites suffisent.
@@ -83,17 +90,24 @@ Pour chaque page et chaque viewport, un test Playwright :
 
 1. **Chargement** : `goto` jusqu'à `networkidle`. Une réponse principale ≥ 400
    fait échouer le test.
-2. **Console et réseau** : une fixture écoute `pageerror`, `console` (niveau
-   `error`), `requestfailed` et les réponses ≥ 400 pendant le chargement. Ce
-   qui ne correspond pas à `ignoreConsole` fait échouer le test ; la liste est
-   jointe au rapport.
-3. **Accessibilité** : `@axe-core/playwright` (règles WCAG 2.x A/AA). Les
+2. **Temps de chargement** (V1) : `loadEventEnd` de Navigation Timing, affiché
+   en annotation dans le rapport. Bloquant seulement si `maxLoadMs` est fixé.
+3. **Visuel** : `toHaveScreenshot` pleine page, animations désactivées, zones
+   `mask` masquées, seuil `maxDiffPixelRatio`.
+4. **Accessibilité** : `@axe-core/playwright` (règles WCAG 2.x A/AA). Les
    violations d'impact listé dans `failOn` font échouer le test ; toutes sont
    jointes au rapport en JSON.
-4. **Visuel** : `toHaveScreenshot` pleine page, animations désactivées, zones
-   `mask` masquées, seuil `maxDiffPixelRatio`.
+5. **Liens cassés** (V1) : les `<a href>` de la page vers un domaine de
+   `allowedHosts` (aucune requête vers un site tiers), sans ancre ni doublon,
+   hors `ignoreLinks`, 50 au plus. Requête HEAD (GET si HEAD est refusé) ;
+   statut ≥ 400 ou serveur injoignable = lien cassé. Limite connue : une SPA
+   qui renvoie 200 pour toute URL ne laisse rien voir.
+6. **Console et réseau** : une fixture écoute `pageerror`, `console` (niveau
+   `error`), `requestfailed` et les réponses ≥ 400 pendant tout le test. Ce
+   qui ne correspond pas à `ignoreConsole` fait échouer le test ; la liste est
+   jointe au rapport.
 
-Les vérifications 2 à 4 sont des `expect.soft` : une page en échec rapporte
+Les vérifications 2 à 6 sont des `expect.soft` : une page en échec rapporte
 tous ses problèmes en une seule exécution.
 
 ## 6. Références (baselines)
@@ -122,15 +136,24 @@ Chromium est installé à chaque exécution (pas de cache au MVP, pour rester si
 
 ## 8. Rapports et alertes
 
-- **MVP** : rapport HTML Playwright en artefact du workflow `monitor`
-  (conservé 30 jours), et workflow en échec en cas de régression.
-- **V1** : le rapport est publié sur **GitHub Pages**, avec une page d'index
-  qui liste les dernières exécutions (historique sur la branche `gh-pages`,
-  en gardant les N dernières). Une **issue GitHub** (label `pagewatch`) est
-  ouverte au premier échec, commentée aux échecs suivants et fermée au retour
-  au vert, avec le lien vers le rapport. L'alerte arrive par e-mail via les
-  notifications GitHub. Seul le jeton `GITHUB_TOKEN` du workflow est utilisé,
-  sans aucun secret supplémentaire.
+- **MVP** : rapport HTML Playwright en artefact du workflow `monitor`, et
+  workflow en échec en cas de régression. L'artefact est remplacé en V1 par
+  la publication sur GitHub Pages.
+- **V1** : le rapport est publié sur **GitHub Pages** depuis la branche
+  `gh-pages` : `runs/<id>/` contient le rapport HTML de chaque exécution,
+  `runs.json` l'historique et `index.html` la liste (statut, problèmes, liens).
+  Les 30 dernières exécutions sont gardées (une semaine environ). La branche
+  est reconstruite en un seul commit poussé en force à chaque passage, pour
+  que le dépôt ne grossisse pas. Le résumé vient du rapport JSON de Playwright
+  (`pagewatch-results.json`, lu par `src/summary.ts`).
+- **V1** : une **issue GitHub** (label `pagewatch`) est ouverte au premier
+  échec, commentée aux échecs suivants et fermée au retour au vert, avec le
+  lien vers le rapport. L'alerte arrive par e-mail via les notifications
+  GitHub. Seul le jeton `GITHUB_TOKEN` du workflow est utilisé, sans aucun
+  secret supplémentaire.
+- Dans `monitor.yml`, l'étape de vérification est en `continue-on-error` :
+  publication et alerte ont lieu même en cas de régression, puis une dernière
+  étape fait échouer le job.
 
 ## 9. Stack
 
@@ -156,12 +179,18 @@ pagewatch/
 │   ├── config.ts            # defineConfig, valeurs par défaut, contrôles
 │   ├── load-config.ts       # charge la config (PAGEWATCH_CONFIG ou défaut)
 │   ├── fixtures.ts          # collecte console/réseau
+│   ├── links.ts             # liens vers les domaines autorisés
+│   ├── summary.ts           # résumé du rapport JSON
+│   ├── history.ts           # historique et index GitHub Pages
 │   └── checks.spec.ts       # génère un test par page × viewport
+├── scripts/
+│   ├── publish-report.ts    # ajoute le rapport au site gh-pages
+│   └── issue-body.ts        # corps Markdown de l'alerte
 ├── baselines/linux/         # références versionnées (générées en CI)
 ├── tests/
-│   ├── config.test.ts       # Vitest : config
+│   ├── *.test.ts            # Vitest : config, liens, résumé, historique
 │   ├── integration.test.ts  # Vitest : lance pagewatch sur le site local
-│   └── fixture-site/        # serveur local, pages saine / cassée / visuelle
+│   └── fixture-site/        # serveur local, pages saine / cassée / visuelle / lente
 ├── .github/workflows/       # ci.yml, monitor.yml, update-baselines.yml
 ├── docs/architecture.md
 ├── CLAUDE.md
@@ -184,3 +213,10 @@ les formulaires, jamais d'identifiants réels.
   l'affiche.
 - La CI (lint, typecheck, format, tests) est verte ; le README explique
   l'installation, la configuration et la mise à jour des références.
+
+## 13. Critères de fin de la V1
+
+- Le site fixture fait échouer un lien mort et un temps de chargement au-delà
+  du seuil ; un lien vers un site tiers n'est jamais vérifié.
+- Le cron publie chaque exécution sur GitHub Pages, l'index liste l'historique.
+- Une régression ouvre une issue `pagewatch`, le retour au vert la ferme.

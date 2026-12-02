@@ -35,7 +35,7 @@ pnpm report           # ouvre le dernier rapport HTML
 pnpm lint             # oxlint
 pnpm typecheck        # tsc --noEmit
 pnpm format:check     # prettier
-pnpm test             # Vitest : config + intégration sur tests/fixture-site
+pnpm test             # Vitest : unitaires + intégration sur tests/fixture-site
 ```
 
 ## Communication

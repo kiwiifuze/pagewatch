@@ -8,13 +8,15 @@ passage, chaque page est vérifiée en mobile et en bureau.
 - **Erreurs console et réseau** : erreurs JavaScript, `console.error`, réponses HTTP ≥ 400,
   requêtes en échec ;
 - **Accessibilité** : [axe-core](https://github.com/dequelabs/axe-core) (WCAG 2.x A/AA), échec sur
-  les violations `critical` et `serious`.
+  les violations `critical` et `serious` ;
+- **Liens cassés** : les liens de la page vers vos domaines (jamais vers un site tiers) ;
+- **Temps de chargement** : toujours relevé, bloquant si vous fixez un seuil.
 
 Un rapport HTML montre, pour chaque page, la référence, la capture actuelle et leur différence, la
-liste des violations d'accessibilité et des erreurs relevées.
+liste des violations d'accessibilité et des erreurs relevées, ainsi que le temps de chargement.
+En CI, chaque exécution est publiée sur GitHub Pages et une régression ouvre une issue GitHub.
 
-> Statut : **MVP en cours**. Rapport publié sur GitHub Pages et alerte par issue GitHub viendront
-> en V1 ([architecture](docs/architecture.md#2-périmètre-par-version)).
+> Statut : **V1 en cours** ([périmètre par version](docs/architecture.md#2-périmètre-par-version)).
 
 ## Démarrer
 
@@ -44,12 +46,16 @@ export default defineConfig({
   },
   visual: { maxDiffPixelRatio: 0.01 }, // part de pixels différents tolérée (1 %)
   a11y: { failOn: ['critical', 'serious'] },
+  links: { check: true }, // liens vers allowedHosts (actif par défaut)
+  performance: { maxLoadMs: 3000 }, // facultatif : sans seuil, temps seulement affiché
   pages: [
     {
       name: 'accueil', // nomme les captures : minuscules, chiffres, tirets
       url: 'https://mon-site.fr/',
       mask: ['.date-du-jour'], // zones dynamiques à masquer
       ignoreConsole: ['favicon.ico', /quota/i], // erreurs connues et acceptées
+      ignoreLinks: ['/deconnexion'], // liens à ne jamais suivre
+      maxLoadMs: 5000, // surcharge par page (comme checkLinks, maxDiffPixelRatio, failOn)
     },
   ],
 })
@@ -76,21 +82,31 @@ La surveillance planifiée ne modifie jamais les références.
 ## Surveillance planifiée
 
 Le workflow [`monitor.yml`](.github/workflows/monitor.yml) tourne toutes les 6 heures (et à la
-demande). En cas de régression il échoue et GitHub envoie un e-mail ; le rapport HTML est
-téléchargeable depuis l'exécution (conservé 30 jours). Coût : 0 € sur un dépôt public.
+demande). À chaque exécution :
+
+1. le rapport HTML est publié sur GitHub Pages (branche `gh-pages`) ; la page d'accueil liste les
+   30 dernières exécutions avec leur statut et leurs problèmes ;
+2. en cas de régression, une issue `pagewatch` est ouverte (ou commentée si elle l'est déjà), avec
+   le lien vers le rapport ; elle est fermée automatiquement au retour au vert ;
+3. le job échoue s'il y a régression.
+
+Mise en place, une seule fois : après la première exécution, _Settings → Pages → Build and
+deployment → Deploy from a branch → `gh-pages` / `(root)`_. Les rapports sont alors à l'adresse
+`https://<compte>.github.io/<dépôt>/`. Coût : 0 € sur un dépôt public, seul `GITHUB_TOKEN` est
+utilisé.
 
 ## Développement
 
 ```sh
-pnpm test           # Vitest : config + intégration sur un site local (tests/fixture-site)
+pnpm test           # Vitest : unitaires + intégration sur un site local (tests/fixture-site)
 pnpm lint           # oxlint
 pnpm typecheck      # tsc
 pnpm format         # Prettier
 ```
 
 Les tests d'intégration lancent pagewatch sur des pages locales volontairement cassées (erreur
-JS, image sans `alt`, ressource en 404, bloc déplacé) et vérifient que chaque régression est
-détectée. Aucun test ne dépend d'un vrai site.
+JS, image sans `alt`, ressource en 404, lien mort, bloc déplacé, page trop lente) et vérifient que
+chaque régression est détectée. Aucun test ne dépend d'un vrai site.
 
 Architecture et décisions : [docs/architecture.md](docs/architecture.md).
 

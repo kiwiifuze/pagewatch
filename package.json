@@ -1,7 +1,7 @@
 {
   "name": "pagewatch",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Surveillance de ses propres sites web avec Playwright : diff visuel, erreurs console/réseau, accessibilité.",
   "license": "MIT",
   "type": "module",
