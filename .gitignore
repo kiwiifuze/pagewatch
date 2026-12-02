@@ -1,0 +1,14 @@
+node_modules
+*.log
+.DS_Store
+.vscode/*
+!.vscode/extensions.json
+.idea
+
+# Rapports Playwright
+playwright-report
+test-results
+
+# Références : seules celles générées sous Linux (CI) sont versionnées.
+baselines/*
+!baselines/linux

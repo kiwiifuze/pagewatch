@@ -1,0 +1,37 @@
+name: Surveillance
+
+on:
+  schedule:
+    - cron: '17 */6 * * *' # toutes les 6 h (minute décalée pour éviter les pics de GitHub)
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: monitor
+  cancel-in-progress: false
+
+jobs:
+  monitor:
+    name: Vérification des sites
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec playwright install --with-deps chromium
+      # Échoue en cas de régression : GitHub envoie alors son e-mail d'échec.
+      - run: pnpm watch
+      - name: Rapport HTML
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rapport-pagewatch
+          path: playwright-report
+          retention-days: 30

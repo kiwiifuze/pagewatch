@@ -1,0 +1,47 @@
+name: Mise à jour des références
+
+# Lancement manuel uniquement : régénère baselines/linux et ouvre une PR à relire.
+# Prérequis : Settings → Actions → General → « Allow GitHub Actions to create and approve
+# pull requests ».
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  update:
+    name: Régénérer les références
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec playwright install --with-deps chromium
+      # Les autres vérifications (console, accessibilité) peuvent échouer : les captures sont
+      # écrites quand même. Leur résultat reste visible dans le journal de cette étape.
+      - run: pnpm watch:update
+        continue-on-error: true
+      - name: Ouvrir une PR si les références ont changé
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ -z "$(git status --porcelain baselines/linux)" ]; then
+            echo "Références inchangées."
+            exit 0
+          fi
+          branch="pagewatch/references-${{ github.run_id }}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$branch"
+          git add baselines/linux
+          git commit -m "Mise à jour des références visuelles"
+          git push origin "$branch"
+          gh pr create --title "Mise à jour des références visuelles" \
+            --body "Références régénérées par le workflow « ${{ github.workflow }} » (exécution ${{ github.run_id }}). Relire les images avant de fusionner."

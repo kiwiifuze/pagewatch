@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Page visuelle</title>
+    <style>
+      .bloc {
+        width: 200px;
+        height: 120px;
+        background: #1d4ed8;
+      }
+      /* Variante b : le bloc se décale, comme après une régression CSS. */
+      .b .bloc {
+        margin-left: 300px;
+      }
+    </style>
+  </head>
+  <body class="__VARIANT__">
+    <main>
+      <h1>Page visuelle</h1>
+      <div class="bloc"></div>
+    </main>
+  </body>
+</html>

@@ -1,0 +1,31 @@
+{
+  "name": "pagewatch",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Surveillance de ses propres sites web avec Playwright : diff visuel, erreurs console/réseau, accessibilité.",
+  "license": "MIT",
+  "type": "module",
+  "packageManager": "pnpm@10.10.0",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "watch": "playwright test",
+    "watch:update": "playwright test --update-snapshots=all",
+    "report": "playwright show-report",
+    "lint": "oxlint",
+    "typecheck": "tsc --noEmit",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
+    "@playwright/test": "^1.65.2",
+    "@types/node": "^24.19.4",
+    "oxlint": "^1.96.0",
+    "prettier": "^3.10.1",
+    "typescript": "~7.0.2",
+    "vitest": "^5.1.2"
+  }
+}
